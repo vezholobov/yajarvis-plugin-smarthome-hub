@@ -1,7 +1,7 @@
 {
   "id": "smarthome-hub",
   "name": "Мой дом — центр устройств",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Единый центр умного дома без Home Assistant: объединяет устройства всех подключённых провайдеров YaJarvis (Яндекс, Xiaomi Home и др.) в веб-панель и виджеты.",
   "author": "vezholobov",
   "homepage": "https://github.com/vezholobov/yajarvis-plugin-smarthome-hub",

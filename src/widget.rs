@@ -36,19 +36,46 @@ pub fn render_widget(hub: &Hub, params: &Value) -> Result<Value, String> {
 
 fn tile_icon_for(kind: &str) -> &'static str {
     match kind {
-        "light" | "chandelier" | "strip" => "bulb",
-        "socket" | "switch" | "charger" => "plug",
-        "thermostat" => "thermometer",
-        "humidifier" | "purifier" => "droplet",
-        "vacuum" => "bot",
-        "tv" => "tv",
+        "light" | "chandelier" | "strip" | "meter_hot" => "sun",
+        "socket" | "switch" | "charger" => "bolt",
+        "thermostat" | "humidifier" | "purifier" | "meter_cold" => "cloud",
+        "vacuum" => "tune",
+        "tv" => "video",
         "speaker" => "speaker",
         "camera" | "intercom" | "doorbell" => "shield",
         "curtain" => "home",
         "router" => "wifi",
-        "meter_hot" => "flame",
-        "meter_cold" => "droplet",
-        _ => "power",
+        _ => "bolt",
+    }
+}
+
+fn compact_device_status(d: &Device) -> Option<String> {
+    if !d.online {
+        return Some("офл.".into());
+    }
+    let s = d.subtitle.trim();
+    if s.is_empty()
+        || matches!(
+            s,
+            "Включено" | "Выключено" | "В сети" | "Офлайн" | "Неизвестно"
+        )
+    {
+        return None;
+    }
+    if let Some(rest) = s.strip_prefix("Яркость ") {
+        return Some(rest.to_string());
+    }
+    Some(clip_chars(s, 18))
+}
+
+fn device_action_label(d: &Device) -> String {
+    let emoji = d.emoji();
+    if let Some(status) = compact_device_status(d) {
+        let name = clip_chars(&d.name, 22);
+        clip_chars(&format!("{emoji} {name} · {status}"), 46)
+    } else {
+        let name = clip_chars(&d.name, 38);
+        clip_chars(&format!("{emoji} {name}"), 46)
     }
 }
 
@@ -163,8 +190,9 @@ fn render_hub(snap: &HubSnapshot, hub: &Hub, supports_tiles: bool, supports_link
         blocks.push(json!({ "type": "actions", "items": room_btns }));
     }
 
-    // Блоки устройств: если ядро поддерживает `tiles` (PR #596), отдаём сетку плиток,
-    // иначе деградируем в штатные переключатели `toggle` (YaJarvis 0.11.9).
+    // Блоки устройств: если ядро поддерживает `tiles` (PR #596), отдаём сетку плиток.
+    // На стоковой 0.11.9 (без `tiles`) рендерим устройства как сетку кнопок `actions`
+    // (заполняют всю ширину виджета в несколько колонок и не триггерят баг скролла `.sw` / `<input>`).
     let filtered: Vec<&Device> = controllable
         .iter()
         .copied()
@@ -173,7 +201,7 @@ fn render_hub(snap: &HubSnapshot, hub: &Hub, supports_tiles: bool, supports_link
 
     let shown_count;
     if supports_tiles {
-        let max_tiles = 12usize;
+        let max_tiles = 24usize;
         let items: Vec<Value> = filtered
             .iter()
             .take(max_tiles)
@@ -189,10 +217,11 @@ fn render_hub(snap: &HubSnapshot, hub: &Hub, supports_tiles: bool, supports_link
                     ""
                 };
                 let mut tile = json!({
-                    "label": clip_chars(&d.name, 40),
-                    "value": clip_chars(&d.subtitle, 32),
+                    "label": clip_chars(&d.name, 48),
+                    "sub": clip_chars(&d.subtitle, 48),
                     "icon": tile_icon_for(&d.kind),
                     "active": active,
+                    "offline": !d.online,
                     "action": format!("d-{}", short_hash(&d.id)),
                     "payload": { "checked": !active }
                 });
@@ -200,36 +229,59 @@ fn render_hub(snap: &HubSnapshot, hub: &Hub, supports_tiles: bool, supports_link
                     tile["tone"] = json!(tone);
                 }
                 if active_room.is_empty() && !d.room.is_empty() {
-                    tile["hint"] = json!(clip_chars(&d.room, 40));
+                    tile["badge"] = json!(clip_chars(&d.room, 12));
                 }
                 tile
             })
             .collect();
         shown_count = items.len();
         if !items.is_empty() {
+            let block_title = if active_room.is_empty() {
+                String::new()
+            } else {
+                clip_chars(&active_room, 48)
+            };
             blocks.push(json!({
                 "type": "tiles",
-                "columns": 2,
+                "title": block_title,
+                "compact": false,
                 "items": items
             }));
         }
     } else {
-        let max_toggles = if snap.scenarios.is_empty() { 9 } else { 8 };
-        shown_count = filtered.len().min(max_toggles);
-        for d in filtered.iter().take(max_toggles) {
-            let label = format!("{} {}", d.emoji(), d.name);
-            let hint = if active_room.is_empty() && !d.room.is_empty() {
-                format!("{} · {}", d.room, d.subtitle)
+        // Оставляем место под сценарии, счётчики и нижнюю ссылку (всего лимит ядра: 12 блоков).
+        let reserve = usize::from(snap.scenarios.iter().any(|s| s.active))
+            + usize::from(snap.devices.iter().any(|d| d.is_meter()))
+            + usize::from(!supports_link && hub.ui_url().is_some());
+        let max_action_blocks = 12usize.saturating_sub(blocks.len() + reserve).clamp(1, 4);
+        let max_devices = max_action_blocks * 6;
+        let to_show = &filtered[..filtered.len().min(max_devices)];
+        shown_count = to_show.len();
+        if !to_show.is_empty() {
+            // Группируем по 3–4 кнопки на блок (до 6 только если устройств больше 4*max_action_blocks),
+            // чтобы на широкой карточке не получалось «одинокой» 5-й кнопки, растянутой на всю строку.
+            let max_per_block = if to_show.len() <= max_action_blocks * 4 {
+                4
             } else {
-                d.subtitle.clone()
+                6
             };
-            blocks.push(json!({
-                "type": "toggle",
-                "label": clip_chars(&label, 78),
-                "hint": clip_chars(&hint, 118),
-                "action": format!("d-{}", short_hash(&d.id)),
-                "checked": d.on.unwrap_or(false)
-            }));
+            let num_blocks = to_show.len().div_ceil(max_per_block);
+            let chunk_size = to_show.len().div_ceil(num_blocks);
+            for chunk in to_show.chunks(chunk_size) {
+                let items: Vec<Value> = chunk
+                    .iter()
+                    .map(|d| {
+                        let active = d.on == Some(true);
+                        json!({
+                            "label": device_action_label(d),
+                            "action": format!("d-{}", short_hash(&d.id)),
+                            "payload": { "checked": !active },
+                            "primary": active && d.online
+                        })
+                    })
+                    .collect();
+                blocks.push(json!({ "type": "actions", "items": items }));
+            }
         }
     }
 
@@ -811,11 +863,18 @@ mod tests {
         let hub = sample_hub();
         let stock = render_widget(&hub, &json!({ "id": "hub" })).unwrap();
         assert!(stock.get("link").is_none());
-        assert!(stock["blocks"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|b| b["type"] == "toggle"));
+        let stock_blocks = stock["blocks"].as_array().unwrap();
+        // На стоковой 0.11.9 не должно быть `toggle` (обходим баг скролла `.sw` + `<input>`),
+        // устройства отдаются кнопками `actions`.
+        assert!(!stock_blocks.iter().any(|b| b["type"] == "toggle"));
+        assert!(stock_blocks.iter().any(|b| {
+            b["type"] == "actions"
+                && b["items"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|it| it["action"].as_str().unwrap_or("").starts_with("d-"))
+        }));
 
         let modern = render_widget(
             &hub,
@@ -824,10 +883,18 @@ mod tests {
         .unwrap();
         assert_eq!(modern["link"]["port"], 8095);
         assert_eq!(modern["link"]["path"], "/");
-        assert!(modern["blocks"]
+        let tile_block = modern["blocks"]
             .as_array()
             .unwrap()
             .iter()
-            .any(|b| b["type"] == "tiles"));
+            .find(|b| b["type"] == "tiles")
+            .expect("tiles block");
+        let first_tile = &tile_block["items"][0];
+        assert_eq!(first_tile["label"], "Люстра");
+        assert_eq!(first_tile["sub"], "Яркость 80%");
+        assert_eq!(first_tile["badge"], "Гостиная");
+        assert_eq!(first_tile["icon"], "sun");
+        assert_eq!(first_tile["offline"], false);
+        assert_eq!(first_tile["active"], true);
     }
 }
