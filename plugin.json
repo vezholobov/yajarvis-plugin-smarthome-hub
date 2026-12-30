@@ -1,0 +1,107 @@
+{
+  "id": "smarthome-hub",
+  "name": "Мой дом — центр устройств",
+  "version": "1.1.0",
+  "description": "Единый центр умного дома без Home Assistant: объединяет устройства всех подключённых провайдеров YaJarvis (Яндекс, Xiaomi Home и др.) в веб-панель и виджеты.",
+  "author": "vezholobov",
+  "homepage": "https://github.com/vezholobov/yajarvis-plugin-smarthome-hub",
+  "kind": "rust",
+  "main": "plugin",
+  "api": 2,
+  "category": "home",
+  "types": ["home", "widget"],
+  "provides": ["panel_state"],
+  "icon": "home",
+  "min_core": "0.11.9",
+  "live_page": true,
+  "widgets": [
+    {
+      "id": "hub",
+      "title": "Мой дом",
+      "description": "Умные устройства по комнатам из всех подключённых аккаунтов с управлением в один клик",
+      "default_size": "lg",
+      "refresh_s": 30
+    },
+    {
+      "id": "sensors",
+      "title": "Счётчики и климат",
+      "description": "Водосчётчики ГВС/ХВС, температура, влажность, PM2.5 и заряд устройств",
+      "default_size": "sm",
+      "refresh_s": 60
+    }
+  ],
+  "actions": [
+    {
+      "id": "refresh",
+      "label": "Синхронизировать провайдеры"
+    },
+    {
+      "id": "status",
+      "label": "Проверить подключения"
+    }
+  ],
+  "settings": [
+    {
+      "key": "synced_providers",
+      "label": "Подключённые провайдеры и панель устройств",
+      "type": "table",
+      "item_label": "Провайдер",
+      "hint": "Автоматически синхронизировано из других плагинов умного дома YaJarvis. Нажмите значок ↗ справа, чтобы открыть страницу со всеми устройствами.",
+      "columns": [
+        { "key": "name", "label": "Провайдер / панель" },
+        { "key": "source", "label": "Источник" },
+        { "key": "summary", "label": "Статус" }
+      ],
+      "fields": [
+        { "key": "name", "label": "Название", "type": "text" },
+        { "key": "source", "label": "Источник синхронизации", "type": "text" },
+        { "key": "summary", "label": "Состояние", "type": "text" },
+        { "key": "url", "label": "Ссылка на панель", "type": "text" }
+      ]
+    },
+    {
+      "key": "ui_port",
+      "label": "Порт веб-панели с плитками",
+      "type": "number",
+      "section": "Настройки панели",
+      "default": 8095,
+      "min": 0,
+      "max": 65535,
+      "hint": "Локальная веб-страница «Мой дом» на колонке (0 — отключить, оставить только виджет)"
+    },
+    {
+      "key": "deduplicate",
+      "label": "Объединять дубликаты (Яндекс + Xiaomi)",
+      "type": "bool",
+      "section": "Настройки панели",
+      "default": true,
+      "hint": "Скрывает повторы, если устройство есть одновременно в Яндексе и Xiaomi Home"
+    },
+    {
+      "key": "show_speakers",
+      "label": "Показывать умные колонки",
+      "type": "bool",
+      "section": "Настройки панели",
+      "default": false,
+      "hint": "Включить колонки Яндекс Станция в общий список устройств"
+    },
+    {
+      "key": "show_offline",
+      "label": "Показывать офлайн-устройства",
+      "type": "bool",
+      "section": "Настройки панели",
+      "default": true,
+      "hint": "Отображать карточки недоступных устройств со значком перечёркнутого Wi-Fi"
+    },
+    {
+      "key": "refresh_sec",
+      "label": "Интервал обновления (сек)",
+      "type": "number",
+      "section": "Настройки панели",
+      "default": 45,
+      "min": 15,
+      "max": 600,
+      "hint": "Как часто опрашивать подключённые аккаунты в фоне"
+    }
+  ]
+}
